@@ -462,6 +462,10 @@ ${r.error||''}`).join('\n\n'):'D保管ボードの移動履歴はまだありま
     const choice=await dialog.showMessageBox(win,{type:'info',title:'移動の場所と状態',message:'素材の元の場所と移動先',detail,buttons:['閉じる','中断した移動を再確認'],defaultId:0,cancelId:0});
     if(choice.response===1){storageBlocked=true;storageReady=storageService.recover().then(async r=>{const m=r.ok?await migrationService.recover():r;storageBlocked=!r.ok||!m.ok;return !r.ok?r:m;});const r=await storageReady;await dialog.showMessageBox(win,{type:r.ok?'info':'warning',message:r.ok?'移動の確認が完了しました。':'確認が必要な移動が残っています。元の場所と移動先は変更せず保護しています。',buttons:['閉じる']});}return true;
   });
+  function boardMoveTitle(folder) {
+    const drive = /^([A-Z]):[\\/]/i.exec(folder)?.[1].toUpperCase();
+    return drive ? drive + "ドライブへ移動しますか？" : "このフォルダーへ素材を移しますか？";
+  }
   ipcMain.handle('migrate-board',async(_e,sourceId)=>{
     await storageReady;requireStorageIdle();
     const source=externalBoards.resolve(BASE,sourceId);guardBoard(sourceId);
@@ -471,7 +475,7 @@ ${r.error||''}`).join('\n\n'):'D保管ボードの移動履歴はまだありま
     if(selected.response===0)return {cancelled:true};requireStorageIdle();
     const target=candidates[selected.response-1];if(!target)throw Error('移行先が確認できません。');
     await migrationService.plan(sourceId,target.id);
-    const confirmation=await dialog.showMessageBox(win,{type:'warning',message:'このフォルダーへ素材を移しますか？',detail:'移動先：'+target.folder+'\n移動元：'+source.folder+'\n\n素材のファイル名は変わりません。\n元ボードは削除せず空になります。素材の保存パスが変わるため、AviUtlで編集中のプロジェクトは素材を見失う可能性があります。デスクトップの旧位置へは戻しません。',buttons:['中止','移行する'],defaultId:0,cancelId:0});
+    const confirmation=await dialog.showMessageBox(win,{type:'warning',message: boardMoveTitle(target.folder),detail:'移動先：'+target.folder+'\n移動元：'+source.folder+'\n\n素材のファイル名は変わりません。\n元ボードは削除せず空になります。素材の保存パスが変わるため、AviUtlで編集中のプロジェクトは素材を見失う可能性があります。デスクトップの旧位置へは戻しません。',buttons:['中止','移行する'],defaultId:0,cancelId:0});
     if(confirmation.response!==1)return {cancelled:true};requireStorageIdle();
     const result=await migrationService.migrate(sourceId,target.id);if(!result.ok)storageBlocked=true;
     if(win&&!win.isDestroyed())win.webContents.send('fs-changed');
