@@ -140,9 +140,29 @@ function peekThumb(fullPath, px) {
   return previewService.peek(fullPath, px, notifyThumbsReady);
 }
 
+function boardMaterialLocation(folder, external, entries, links, desktop) {
+  const primary = value => /^([A-Z]):[\\/]/i.exec(value || "")?.[1].toUpperCase();
+  const safeLinks = (links || []).filter(link => typeof link?.path === "string" && link.path);
+  const hasBoardFiles = !!entries?.length;
+  const drives = [...new Set([
+    ...((hasBoardFiles || external) ? [primary(folder)] : []),
+    ...safeLinks.map(link => primary(link.path))
+  ].filter(Boolean))].sort();
+  const onDesktop = value => {
+    if (!desktop) return false;
+    const base = desktop.replace(/[\\/]+$/, "").replace(/\//g, "\\").toLowerCase();
+    const full = value.replace(/\//g, "\\").toLowerCase();
+    return full.startsWith(base + "\\");
+  };
+  const anyUnknown = safeLinks.some(link => !primary(link.path));
+  const kind = !safeLinks.length ? (external || hasBoardFiles ? "stored" : "empty")
+    : hasBoardFiles || drives.length > 1 || (drives.length && anyUnknown) ? "mixed"
+    : safeLinks.every(link => onDesktop(link.path)) ? "desktop" : "elsewhere";
+  return {kind, drives, anyUnknown};
+}
 async function boardPreview(boardName) {
   const descriptor=externalBoards.resolve(BASE,boardName);
-  if(descriptor.missing||descriptor.invalid)return {name:boardName,displayName:descriptor.name,external:true,missing:true,count:0,thumbs:[],kinds:[]};
+  if(descriptor.missing||descriptor.invalid)return {name:boardName,displayName:descriptor.name,external:true,missing:true,folder:descriptor.folder,count:0,thumbs:[],kinds:[]};
   const folder = guardBoard(boardName);
   let entries = [];
   try { entries = bf.scanFolder(folder); } catch (e) {}
@@ -175,7 +195,7 @@ async function boardPreview(boardName) {
     }
   }
   const count = entries.length + (data.links || []).length;
-  return { name: boardName, displayName:descriptor.name, external:descriptor.external, folder, count, thumbs, kinds };
+  return { name: boardName, displayName:descriptor.name, external:descriptor.external, folder, count, thumbs, kinds, location: boardMaterialLocation(folder, descriptor.external, entries, data.links, app.getPath("desktop")) };
 }
 
 // ----------------------------------------------------------------- state
@@ -210,6 +230,7 @@ function boardState(boardName) {
     external: externalBoards.isExternal(boardName),
     revision: snapshot.revision,
     folder,
+    location: boardMaterialLocation(folder, externalBoards.isExternal(boardName), entries, data.links, app.getPath("desktop")),
     entries: entries.map((e) => Object.assign(e, {
       kind: kindOf(e.name, e.isDir),
       path: path.join(folder, e.name),

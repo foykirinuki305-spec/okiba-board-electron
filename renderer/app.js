@@ -238,21 +238,28 @@ async function saveHomeOrder(orderedNames) {
 
 // board-drive-display
 function boardLocation(board) {
-  if (!board.external) return {key: "link", label: "リンクのみ"};
   const drive = /^([A-Z]):[\\/]/i.exec(board.folder || "")?.[1].toUpperCase();
-  return {key: drive === "C" || drive === "D" ? drive : "other", label: drive ? drive + "ドライブ" : "その他の保存先"};
+  const info = board.location || (board.external ? {kind:"stored",drives:drive?[drive]:[]} : {kind:"empty",drives:[]});
+  const prefix = info.drives.length ? info.drives.join("＋") + "：" : "";
+  const descriptions = {stored:"ボードに保管",desktop:"デスクトップ",elsewhere:"別のフォルダー",mixed:"複数の場所",empty:"素材なし"};
+  return {...info, key:info.drives.length === 1 ? info.drives[0] : "other", label:prefix + descriptions[info.kind]};
+}
+function boardMatchesLocation(board, filter) {
+  const info = boardLocation(board);
+  if (filter === "other") return !info.drives.length || info.anyUnknown || info.drives.some(d=>d!=="C"&&d!=="D");
+  return info.drives.includes(filter);
 }
 function paintBoardLocation(element, board) {
   const location = boardLocation(board);
   element.textContent = location.label;
   element.dataset.drive = location.key;
-  element.title = board.external ? (board.folder || location.label) : "実ファイルは各素材の保存場所にあります";
+  element.title = location.kind === "stored" ? (board.folder || location.label) : location.label;
 }
 $("boardDriveFilter").addEventListener("change", () => { if (homeData) renderHome(); });
 function renderHome() {
   const filter = $("boardDriveFilter").value;
   const allBoards = homeOrder(homeData.boards, homeData.positions || {});
-  const boards = filter === "all" ? allBoards : allBoards.filter(b => boardLocation(b).key === filter);
+  const boards = filter === "all" ? allBoards : allBoards.filter(b => boardMatchesLocation(b, filter));
   $('homeSub').textContent = homeData.boards.length
     ? `全 ${homeData.boards.length} 件` : 'まだボードがありません';
   if (filter !== "all") $("homeSub").textContent = boards.length ? "表示中 " + boards.length + " 件／全 " + allBoards.length + " 件" : "この保存先のボードはありません";
