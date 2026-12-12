@@ -29,7 +29,7 @@ async function main(){
   },
   boardsState:async()=>({}),win:null
  };
- options.setImmediate=setImmediate; options.require=()=>({sanitizeShortcutName:s=>s}); const c=vm.createContext(options);
+ options.rememberMovedBoard=()=>{}; options.setImmediate=setImmediate; options.require=()=>({sanitizeShortcutName:s=>s}); const c=vm.createContext(options);
  vm.runInContext(section('  let activeBoardMoveProgress','  ipcMain.handle(\'migrate-board\''),c);
  const linked=c.moveLinkedBoardToNamedD;
  assert.ok((await linked('source-id',srcBoard)).cancelled);

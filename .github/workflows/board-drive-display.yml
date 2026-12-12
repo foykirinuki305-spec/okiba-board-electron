@@ -16,3 +16,4 @@ jobs:
       - run: node tests/board-named-d-move.test.js
       - run: node tests/board-move-progress.test.js
       - run: node tests/board-original-return.test.js
+      - run: node tests/board-single-after-move.test.js

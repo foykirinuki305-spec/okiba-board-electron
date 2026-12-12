@@ -210,10 +210,41 @@ function homeState() {
   };
 }
 
+  const autoBoardAliasesPath = () => path.join(BASE, ".auto-d-move-aliases.json");
+  function readAutoBoardAliases() {
+    try {
+      const data=JSON.parse(fs.readFileSync(autoBoardAliasesPath(),"utf8"));
+      return data?.version===1 && Array.isArray(data.aliases) ? data.aliases : [];
+    } catch(error) { if(error.code!=="ENOENT") throw error; return []; }
+  }
+  function canonicalMovedBoardId(id) {
+    if (typeof id!=="string" || externalBoards.isExternal(id)) return id;
+    try {
+      const entry=readAutoBoardAliases().find(a=>a.from===id);
+      if (!entry || !externalBoards.isExternal(entry.to)) return id;
+      const moved=externalBoards.resolve(BASE,entry.to);
+      if (moved.missing || moved.invalid) return id;
+      const former=externalBoards.resolve(BASE,id);
+      if(externalBoards.validateDirectory(former.folder).identity!==entry.identity) return id;
+      const board=bf.loadBoard(former.folder);
+      if(bf.scanFolder(former.folder).length || (board.links||[]).length || (board.notes||[]).length || Object.keys(board.positions||{}).length) return id;
+      return entry.to;
+    } catch (_) { return id; }
+  }
+  function rememberMovedBoard(from, to) {
+    try {
+      const old=externalBoards.resolve(BASE,from);
+      const identity=externalBoards.validateDirectory(old.folder).identity;
+      const aliases=readAutoBoardAliases().filter(a=>a.from!==from);
+      aliases.push({from,to,identity});
+      require("./lib/folder-return").atomic(autoBoardAliasesPath(), JSON.stringify({version:1,aliases},null,2));
+    } catch (_) { /* actual move has already succeeded; keep both visible on bookkeeping failure */ }
+  }
+
 async function boardsState() {
   const names = [...bf.listBoards(BASE), ...externalBoards.list(BASE).map(b => b.id)];
   const boards = [];
-  for (const n of names) boards.push(await boardPreview(n));
+  for (const n of names) if (canonicalMovedBoardId(n) === n) boards.push(await boardPreview(n));
   return Object.assign(homeState(), { boards });
 }
 
@@ -417,13 +448,27 @@ function registerIpc() {
   });
   ipcMain.handle('find-missing-material',(_e,name,oldPath)=>rescueController.find(name,oldPath));
   ipcMain.handle('repair-missing-material',(_e,token)=>{requireStorageIdle();return rescueController.repair(token);});
-  async function planBoardBundleReturn(id, canonical) {
+  function shouldBundleBoardDrop(boardFolder, canonical, target, paths, linkedPaths) {
+    if (!/^D:[\\/]/i.test(boardFolder) || !/^C:[\\/]/i.test(canonical) || !target?.path || target.type === "desktop" ||
+        !Array.isArray(paths) || paths.length < 2 || linkedPaths?.length) return false;
+    const key = p => path.resolve(p).toLowerCase();
+    if (paths.some(p=>typeof p !== "string" || !path.isAbsolute(p) || key(path.dirname(p)) !== key(boardFolder)) ||
+        new Set(paths.map(key)).size !== paths.length) return false;
+    try { return key(fs.realpathSync.native(target.path)) === key(canonical); }
+    catch (_) { return false; }
+  }
+  async function planBoardBundleReturn(id, canonical, selectedPaths = null) {
     const boardFolder = guardBoard(id);
     if (!/^D:[\\/]/i.test(boardFolder) || !/^C:[\\/]/i.test(canonical)) throw Error("DのボードからCの戻し先フォルダーに戻す場合に使えます。");
     const load = () => {
       if (guardBoard(id) !== boardFolder) throw Error("元のボードが変わりました。");
       if ((bf.loadBoard(boardFolder).links || []).length) throw Error("別の場所にある素材が含まれるため、まとめて戻せません。");
-      return bf.scanFolder(boardFolder).map(e=>path.join(boardFolder,e.name)).sort();
+      const all = bf.scanFolder(boardFolder).map(e=>path.join(boardFolder,e.name)).sort();
+      if (!selectedPaths) return all;
+      const index = new Map(all.map(p=>[path.resolve(p).toLowerCase(),p]));
+      const picked = selectedPaths.map(p=>index.get(path.resolve(p).toLowerCase()));
+      if (picked.some(p=>!p) || new Set(picked).size!==picked.length) throw Error("選んだ素材が変わりました。もう一度ドラッグしてください。");
+      return picked.sort();
     };
     const sources=load();
     if (!sources.length) throw Error("戻す素材がありません。");
@@ -431,12 +476,14 @@ function registerIpc() {
     const leaf=require("./lib/shortcut").originalArchiveName(path.basename(boardFolder));
     const destination=path.join(parent.folder,leaf);
     if(fs.existsSync(destination))throw Error("戻し先に同名フォルダーがあります。上書きや結合はしません：" + destination);
-    const choice=await dialog.showMessageBox(win,{
+    if (!selectedPaths) {
+      const choice=await dialog.showMessageBox(win,{
       type:"question",message:"まとめて戻し先フォルダーへ移動しますか？",
       detail:["戻し先：" + destination, "フォルダー名：" + leaf, "素材：" + sources.length + "件", "", "中の素材名は変わりません。"].join("\n"),
       buttons:["キャンセル","この名前で戻す"],defaultId:0,cancelId:0
     });
-    if(choice.response!==1)return null;
+      if(choice.response!==1)return null;
+    }
     if(externalBoards.validateDirectory(canonical).identity!==parent.identity||JSON.stringify(load())!==JSON.stringify(sources))throw Error("素材か戻し先が変わりました。もう一度確認してください。");
     try { fs.mkdirSync(destination); }
     catch(error) { if(error.code==="EEXIST")throw Error("戻し先に同名フォルダーがあります。上書きや結合はしません：" + destination);throw error; }
@@ -448,17 +495,18 @@ function registerIpc() {
       if (externalBoards.validateDirectory(bundle.destination).identity === bundle.created.identity) fs.rmdirSync(bundle.destination);
     } catch (_) { /* never remove files or a replaced directory */ }
   }
-  async function returnToFolder(payload){
+  async function returnToFolder(payload, resolvedDrop = null){
     await storageReady;requireStorageIdle();
     const empty={moved:[],destinations:[],failed:[],skipped:[],metadataCommitted:true};
     if(folderReturnBusy||(storageService.busy||migrationService.busy))return {...empty,error:'移動処理中です。完了まで待ってください。'};
     folderReturnBusy=true;
     try{
-      const config=path.join(BASE,'.folder-return.json');let dir=null;
+      const config=path.join(BASE,'.folder-return.json');let dir=null, hadSavedReturnFolder=false;
       if(process.env.OKIBA_TEST_HOOKS==='1'&&process.env.OKIBA_TEST_RETURN_FOLDER)dir=path.resolve(process.env.OKIBA_TEST_RETURN_FOLDER);
       else {try{dir=JSON.parse(fs.readFileSync(config,'utf8')).destination;}catch(_){}
         if(dir&&!fs.existsSync(path.join(BASE,'.folder-return-pending.json'))){try{if(!fs.statSync(dir).isDirectory())dir=null;}catch(_){dir=null;}}
-        if(!dir){const selected=await dialog.showOpenDialog(win,{title:'コピーせず移動する戻し先フォルダを選択',buttonLabel:'このフォルダに移動',defaultPath:app.getPath('documents'),properties:['openDirectory']});
+                  hadSavedReturnFolder=!!dir;
+if(!dir){const selected=await dialog.showOpenDialog(win,{title:'コピーせず移動する戻し先フォルダを選択',buttonLabel:'このフォルダに移動',defaultPath:app.getPath('documents'),properties:['openDirectory']});
           if(selected.canceled||!selected.filePaths?.length)return {...empty,canceled:true};dir=selected.filePaths[0];
           if(!path.isAbsolute(dir))throw Error('invalid-return-folder');
           // Save only after the destination has been validated below.
@@ -471,8 +519,11 @@ function registerIpc() {
 if(externalBoards.isExternal(payload.boardName)){
         if(payload.linkedPaths?.length)throw Error('D保管ボードの参照項目は安全に移動できません。');
         const ready=await storageReady;if(!ready.ok||storageBlocked)throw Error('中断した移動を先に確認してください。');
-        const bundle = payload.boardBundle === true ? await planBoardBundleReturn(payload.boardName,canonical) : null;
-        if (payload.boardBundle === true && !bundle) return {...empty,canceled:true};
+        const dragBundle = payload.boardBundle !== true && hadSavedReturnFolder && resolvedDrop &&
+          shouldBundleBoardDrop(guardBoard(payload.boardName),canonical,resolvedDrop,payload.paths,payload.linkedPaths);
+        const wantsBundle = payload.boardBundle === true || dragBundle;
+        const bundle = wantsBundle ? await planBoardBundleReturn(payload.boardName,canonical,dragBundle ? payload.paths : null) : null;
+        if (wantsBundle && !bundle) return {...empty,canceled:true};
         let r;
         try {
           r=await storageService.takeout(payload.boardName,bundle ? bundle.sources : payload.paths||[],bundle ? bundle.destination : canonical);
@@ -492,6 +543,7 @@ if(externalBoards.isExternal(payload.boardName)){
   }
   ipcMain.handle('get-home', async () => boardsState());
   ipcMain.handle('get-board', async (_e, name) => {
+    name = canonicalMovedBoardId(name);
     if(externalBoards.isExternal(name)){const r=await storageReady;if(!r.ok)throw Error('中断した移動があります。ホームの『移動の場所と状態』で確認してください。');}
     guardBoard(name);
     setupWatchers(name);
@@ -588,6 +640,7 @@ ${r.error||''}`).join('\n\n'):'D保管ボードの移動履歴はまだありま
     catch (error) { throw Error("素材は移動していません。作成した空のDボードは残しました。 " + String(error.message || error)); }
     const result = await migrationService.migrate(sourceId, target.id);
     if (!result.ok) { storageBlocked = needsTransferReview(result); throw Error(result.error || "移動を停止しました。移動履歴を確認してください。"); }
+    rememberMovedBoard(sourceId,target.id);
     if (win && !win.isDestroyed()) win.webContents.send("fs-changed");
     return {ok:true,home:await boardsState()};
     });
@@ -1817,7 +1870,7 @@ ${r.error||''}`).join('\n\n'):'D保管ボードの移動履歴はまだありま
       if (target?.error) result.error = target.error;
       dropLog.push({ kind: 'resolve', x, y, target, pre: resolveStage === 'pre' });
       if(target?.path && (!legacyDesktopTest() || target.type==='desktop')) {
-        const tm=Date.now();const strict=(leasePreview()||legacyDesktopTest())?await safeDesktopMove({...payload,automatic:false},target):await returnToFolder(payload);moveMs=Date.now()-tm;
+        const tm=Date.now();const strict=(leasePreview()||legacyDesktopTest())?await safeDesktopMove({...payload,automatic:false},target):await returnToFolder(payload,target);moveMs=Date.now()-tm;
         dropLog.push({kind:'safe-desktop',ok:!strict.error,reason:strict.reason||null});
         writeTiming();return {...result,...strict,resolved:target};
       }
