@@ -483,8 +483,9 @@ ${r.error||''}`).join('\n\n'):'D保管ボードの移動履歴はまだありま
     const choice=await dialog.showMessageBox(win,{type:'info',title:'移動の場所と状態',message:'素材の元の場所と移動先',detail,buttons:['閉じる','中断した移動を再確認'],defaultId:0,cancelId:0});
     if(choice.response===1){storageBlocked=true;storageReady=storageService.recover().then(async r=>{const m=r.ok?await migrationService.recover():r;storageBlocked=!r.ok||!m.ok;return !r.ok?r:m;});const r=await storageReady;await dialog.showMessageBox(win,{type:r.ok?'info':'warning',message:r.ok?'移動の確認が完了しました。':'確認が必要な移動が残っています。元の場所と移動先は変更せず保護しています。',buttons:['閉じる']});}return true;
   });
-  function boardMoveTitle(folder) {
+  function boardMoveTitle(folder, fromFolder = "") {
     const drive = /^([A-Z]):[\\/]/i.exec(folder)?.[1].toUpperCase();
+    if (drive === "D" && /^C:[\\/]/i.test(fromFolder)) return "C → D に移動しますか？";
     return drive ? drive + "ドライブへ移動しますか？" : "このフォルダーへ素材を移しますか？";
   }
   const autoDParent = "D:\\OkibaBoard　⒟用　動画保存場所";
@@ -497,9 +498,9 @@ ${r.error||''}`).join('\n\n'):'D保管ボードの移動履歴はまだありま
     if (!linkedBoardCanAutoMoveToD(source)) throw Error("Cドライブだけに素材があるボードを選んでください。");
     const plan = externalBoards.planStorageFolder(BASE, autoDParent, source.name);
     const confirmation = await dialog.showMessageBox(win, {
-      type: "warning", message: boardMoveTitle(plan.folder),
-      detail: ["移動先：" + plan.folder, "元のボード：" + source.name, "", "ここにボード専用フォルダーを作り、素材と配置・メモを移します。", "素材のファイル名は変わりません。元のボードは空になります。", "AviUtlなどでは素材の参照先が変わります。"].join("\n"),
-      buttons: ["キャンセル", "素材ごと移動"], defaultId: 0, cancelId: 0
+      type: "warning", message: boardMoveTitle(plan.folder, source.folder),
+      detail: ["移動先：" + plan.folder, "元のボード：" + source.name, "", "素材のファイル名は変わりません。", "ボードの配置・メモも引き継ぎます。元のボードは空になります。", "", "※ AviUtlなどで素材の参照先が変わります。"].join("\n"),
+      buttons: ["キャンセル", "Dへ移動"], defaultId: 0, cancelId: 0
     });
     if (confirmation.response !== 1) return {cancelled:true};
     requireStorageIdle();
@@ -522,12 +523,12 @@ ${r.error||''}`).join('\n\n'):'D保管ボードの移動履歴はまだありま
     const candidates=[...bf.listBoards(BASE).map(id=>externalBoards.resolve(BASE,id)),...externalBoards.list(BASE)].filter(b=>b.id!==sourceId&&!b.missing&&!b.invalid&&!!b.external!==!!source.external);
     const autoD=linkedBoardCanAutoMoveToD(source);
     if(!candidates.length&&!autoD)throw Error('先に移行先の空のボードを作ってください。C用とD保管ボードの間で移せます。');
-    const selected=await dialog.showMessageBox(win,{type:'question',message:'移行先の空ボードを選んでください',detail:'素材と配置を別ボードへ移します。元のボードは空になります。空ではないボードには移せません。',buttons:['中止',...candidates.map(b=>(b.name||b.id)+' — '+b.folder),...(autoD?['Dにボード名のフォルダーを作って移す']:[])],defaultId:0,cancelId:0});
+    const selected=await dialog.showMessageBox(win,{type:'question',message:'移行先の空ボードを選んでください',detail:'素材と配置を別ボードへ移します。元のボードは空になります。空ではないボードには移せません。',buttons:['中止',...candidates.map(b=>(b.name||b.id)+' — '+b.folder),...(autoD?['Dへ移す（ボード名でフォルダーを作る）']:[])],defaultId:0,cancelId:0});
     if(selected.response===0)return {cancelled:true};requireStorageIdle();
     if(autoD&&selected.response===candidates.length+1)return moveLinkedBoardToNamedD(sourceId,source);
     const target=candidates[selected.response-1];if(!target)throw Error('移行先が確認できません。');
     await migrationService.plan(sourceId,target.id);
-    const confirmation=await dialog.showMessageBox(win,{type:'warning',message: boardMoveTitle(target.folder),detail:'移動先：'+target.folder+'\n移動元：'+source.folder+'\n\n素材のファイル名は変わりません。\n元ボードは削除せず空になります。素材の保存パスが変わるため、AviUtlで編集中のプロジェクトは素材を見失う可能性があります。デスクトップの旧位置へは戻しません。',buttons:['中止','移行する'],defaultId:0,cancelId:0});
+    const confirmation=await dialog.showMessageBox(win,{type:'warning',message: boardMoveTitle(target.folder, source.external || autoD ? source.folder : ""),detail:'移動先：'+target.folder+'\n移動元：'+source.folder+'\n\n素材のファイル名は変わりません。\n元ボードは削除せず空になります。素材の保存パスが変わるため、AviUtlで編集中のプロジェクトは素材を見失う可能性があります。デスクトップの旧位置へは戻しません。',buttons:['中止','移行する'],defaultId:0,cancelId:0});
     if(confirmation.response!==1)return {cancelled:true};requireStorageIdle();
     const result=await migrationService.migrate(sourceId,target.id);if(!result.ok)storageBlocked=true;
     if(win&&!win.isDestroyed())win.webContents.send('fs-changed');

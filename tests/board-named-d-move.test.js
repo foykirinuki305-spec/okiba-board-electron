@@ -38,7 +38,7 @@ async function main(){
  assert.equal(calls[0][3],srcBoard.name);
  assert.match(calls[1].detail,/移動先：D:/);
  assert.ok(calls[1].detail.includes(target));
- assert.equal(calls[1].defaultId,0);
+ assert.equal(calls[1].defaultId,0); assert.equal(calls[1].message,"C → D に移動しますか？"); assert.equal(calls[1].buttons[1],"Dへ移動");
  response=1;calls.length=0;assert.ok((await linked('source-id',srcBoard)).ok);
  assert.deepEqual(calls.slice(2),['prepare','create','preflight','migrate']);
  links=[{path:'E:\\素材\\sample.wav'}];calls.length=0;
