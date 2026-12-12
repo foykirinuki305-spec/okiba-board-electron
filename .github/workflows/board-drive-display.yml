@@ -15,3 +15,4 @@ jobs:
       - run: node tests/board-move-confirmation.test.js
       - run: node tests/board-named-d-move.test.js
       - run: node tests/board-move-progress.test.js
+      - run: node tests/board-original-return.test.js

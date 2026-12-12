@@ -340,6 +340,16 @@ function renderHome() {
       showMenu(e.clientX, e.clientY, [
         ...(knownOnlyC ? [{ label: "Cの素材をDへ移す", action: () => migrate(false) }] : []),
         { label: "既存のボードへ素材と配置を移す", action: () => migrate(true) },
+        ...(b.external && !b.missing && /^D:/i.test(b.folder) && b.count > 0 ? [{
+          label: "素材を元のフォルダー名で戻す",
+          action: async () => {
+            try {
+              const result = await api.safeTakeout({boardName:b.name,boardBundle:true});
+              if (result?.error) toast(result.error,15000);
+              else if (!result?.canceled) { await refreshHome(); toast("戻し先フォルダーへ移しました。"); }
+            } catch (error) { toast(String(error.message || error),15000); }
+          }
+        }] : []),
         { label: '名前を変更', action: () => renameBoardFlow(b.name) },
         { label: '場所を開く', action: () => api.openBoardFolder(b.name) },
         { label: 'デスクトップにショートカットを作る', action: async () => {
