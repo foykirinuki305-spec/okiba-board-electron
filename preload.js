@@ -14,7 +14,7 @@ contextBridge.exposeInMainWorld('okiba', {
   watchHome: () => ipcRenderer.invoke('watch-home'),
   thumb: (fullPath) => ipcRenderer.invoke('thumb', fullPath),
 
-  migrateBoard: (id) => ipcRenderer.invoke('migrate-board',id),
+  migrateBoard: (id, existingOnly) => ipcRenderer.invoke('migrate-board',id,existingOnly === true),
   storageStatus: () => ipcRenderer.invoke('storage-status'),
   createStorageBoard: (name) => ipcRenderer.invoke('create-storage-board', name),
   createBoard: (name) => ipcRenderer.invoke('create-board', name),

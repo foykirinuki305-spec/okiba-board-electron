@@ -305,8 +305,16 @@ function renderHome() {
     card.addEventListener('pointerdown', (e) => homeCardPointer(e, card, b));
     card.addEventListener('contextmenu', (e) => {
       e.preventDefault();
+      const knownOnlyC = !b.external && !b.missing && b.count > 0 && !b.location?.anyUnknown && b.location?.drives?.length === 1 && b.location.drives[0] === "C";
+      const migrate = async (existingOnly) => {
+        try {
+          const r = await api.migrateBoard(b.name, existingOnly);
+          if (r.ok) { homeData = r.home; renderHome(); toast("素材と配置を移しました。元のボードは空になりました。"); }
+        } catch (error) { toast(String(error.message || error), 15000); }
+      };
       showMenu(e.clientX, e.clientY, [
-        { label: '配置ごと別ドライブのボードへ移す', action: async()=>{try{const r=await api.migrateBoard(b.name);if(r.ok){homeData=r.home;renderHome();toast('素材と配置を移しました。元のボードは空になりました。');}}catch(e){toast(String(e.message||e),15000);}} },
+        ...(knownOnlyC ? [{ label: "Cの素材をDへ移す", action: () => migrate(false) }] : []),
+        { label: "既存のボードへ素材と配置を移す", action: () => migrate(true) },
         { label: '名前を変更', action: () => renameBoardFlow(b.name) },
         { label: '場所を開く', action: () => api.openBoardFolder(b.name) },
         { label: 'デスクトップにショートカットを作る', action: async () => {

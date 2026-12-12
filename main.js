@@ -485,7 +485,7 @@ ${r.error||''}`).join('\n\n'):'D保管ボードの移動履歴はまだありま
   });
   function boardMoveTitle(folder, fromFolder = "") {
     const drive = /^([A-Z]):[\\/]/i.exec(folder)?.[1].toUpperCase();
-    if (drive === "D" && /^C:[\\/]/i.test(fromFolder)) return "C → D に移動しますか？";
+    if (drive === "D" && /^C:[\\/]/i.test(fromFolder)) return "Cの素材をDに移動しますか？";
     return drive ? drive + "ドライブへ移動しますか？" : "このフォルダーへ素材を移しますか？";
   }
   const autoDParent = "D:\\OkibaBoard　⒟用　動画保存場所";
@@ -499,7 +499,7 @@ ${r.error||''}`).join('\n\n'):'D保管ボードの移動履歴はまだありま
     const plan = externalBoards.planStorageFolder(BASE, autoDParent, source.name);
     const confirmation = await dialog.showMessageBox(win, {
       type: "warning", message: boardMoveTitle(plan.folder, source.folder),
-      detail: ["移動先：" + plan.folder, "元のボード：" + source.name, "", "素材のファイル名は変わりません。", "ボードの配置・メモも引き継ぎます。元のボードは空になります。", "", "※ AviUtlなどで素材の参照先が変わります。"].join("\n"),
+      detail: ["移動先：" + plan.folder, "元のボード：" + source.name, "", "ボード内の配置は変わりません。素材のファイル名もそのままです。", "メモも引き継ぎます。元のボードは空になります。", "", "※ AviUtlなどで素材の参照先が変わります。"].join("\n"),
       buttons: ["キャンセル", "Dへ移動"], defaultId: 0, cancelId: 0
     });
     if (confirmation.response !== 1) return {cancelled:true};
@@ -517,15 +517,15 @@ ${r.error||''}`).join('\n\n'):'D保管ボードの移動履歴はまだありま
     if (win && !win.isDestroyed()) win.webContents.send("fs-changed");
     return {ok:true,home:await boardsState()};
   }
-  ipcMain.handle('migrate-board',async(_e,sourceId)=>{
+  ipcMain.handle('migrate-board',async(_e,sourceId,existingOnly)=>{
     await storageReady;requireStorageIdle();
     const source=externalBoards.resolve(BASE,sourceId);guardBoard(sourceId);
     const candidates=[...bf.listBoards(BASE).map(id=>externalBoards.resolve(BASE,id)),...externalBoards.list(BASE)].filter(b=>b.id!==sourceId&&!b.missing&&!b.invalid&&!!b.external!==!!source.external);
     const autoD=linkedBoardCanAutoMoveToD(source);
-    if(!candidates.length&&!autoD)throw Error('先に移行先の空のボードを作ってください。C用とD保管ボードの間で移せます。');
-    const selected=await dialog.showMessageBox(win,{type:'question',message:'移行先の空ボードを選んでください',detail:'素材と配置を別ボードへ移します。元のボードは空になります。空ではないボードには移せません。',buttons:['中止',...candidates.map(b=>(b.name||b.id)+' — '+b.folder),...(autoD?['Dへ移す（ボード名でフォルダーを作る）']:[])],defaultId:0,cancelId:0});
+    if(autoD && existingOnly !== true) return moveLinkedBoardToNamedD(sourceId,source);
+    if(!candidates.length)throw Error('先に移行先の空のボードを作ってください。C用とD保管ボードの間で移せます。');
+    const selected=await dialog.showMessageBox(win,{type:'question',message:'移行先の空ボードを選んでください',detail:'素材と配置を別ボードへ移します。元のボードは空になります。空ではないボードには移せません。',buttons:['中止',...candidates.map(b=>(b.name||b.id)+' — '+b.folder)],defaultId:0,cancelId:0});
     if(selected.response===0)return {cancelled:true};requireStorageIdle();
-    if(autoD&&selected.response===candidates.length+1)return moveLinkedBoardToNamedD(sourceId,source);
     const target=candidates[selected.response-1];if(!target)throw Error('移行先が確認できません。');
     await migrationService.plan(sourceId,target.id);
     const confirmation=await dialog.showMessageBox(win,{type:'warning',message: boardMoveTitle(target.folder, source.external || autoD ? source.folder : ""),detail:'移動先：'+target.folder+'\n移動元：'+source.folder+'\n\n素材のファイル名は変わりません。\n元ボードは削除せず空になります。素材の保存パスが変わるため、AviUtlで編集中のプロジェクトは素材を見失う可能性があります。デスクトップの旧位置へは戻しません。',buttons:['中止','移行する'],defaultId:0,cancelId:0});
