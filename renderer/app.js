@@ -236,10 +236,26 @@ async function saveHomeOrder(orderedNames) {
   if (homeData) homeData.positions = positions;
 }
 
+// board-drive-display
+function boardLocation(board) {
+  if (!board.external) return {key: "link", label: "リンクのみ"};
+  const drive = /^([A-Z]):[\\/]/i.exec(board.folder || "")?.[1].toUpperCase();
+  return {key: drive === "C" || drive === "D" ? drive : "other", label: drive ? drive + "ドライブ" : "その他の保存先"};
+}
+function paintBoardLocation(element, board) {
+  const location = boardLocation(board);
+  element.textContent = location.label;
+  element.dataset.drive = location.key;
+  element.title = board.external ? (board.folder || location.label) : "実ファイルは各素材の保存場所にあります";
+}
+$("boardDriveFilter").addEventListener("change", () => { if (homeData) renderHome(); });
 function renderHome() {
-  const boards = homeOrder(homeData.boards, homeData.positions || {});
+  const filter = $("boardDriveFilter").value;
+  const allBoards = homeOrder(homeData.boards, homeData.positions || {});
+  const boards = filter === "all" ? allBoards : allBoards.filter(b => boardLocation(b).key === filter);
   $('homeSub').textContent = homeData.boards.length
     ? `全 ${homeData.boards.length} 件` : 'まだボードがありません';
+  if (filter !== "all") $("homeSub").textContent = boards.length ? "表示中 " + boards.length + " 件／全 " + allBoards.length + " 件" : "この保存先のボードはありません";
   const notice = $('migratedNotice');
   if (homeData.migrated > 0) {
     notice.hidden = false;
@@ -273,7 +289,11 @@ function renderHome() {
     const nm = document.createElement('div');
     nm.className = 'board-card-name'; nm.textContent = b.displayName || b.name; nm.title = b.folder || b.name;
     const sub = document.createElement('div');
-    sub.className = 'board-card-sub'; sub.textContent = b.missing?'保存先を確認してください':`${b.count}件${b.external?' ・ Dに実体保存':''}`;
+    sub.className = 'board-card-sub';
+    const badge = document.createElement("span");
+    badge.className = "board-drive-badge";
+    paintBoardLocation(badge, b);
+    sub.append(badge, document.createTextNode(b.missing ? "接続を確認" : b.count + "件"));
     card.append(collage, nm, sub);
     card.addEventListener('pointerdown', (e) => homeCardPointer(e, card, b));
     card.addEventListener('contextmenu', (e) => {
@@ -316,6 +336,7 @@ function homeCardPointer(e, card, board) {
     card.style.transform = '';
     dragging = false;
     if (!moved) { if(board.missing){toast('保存先のドライブやフォルダを確認してください。',15000);return;}openBoard(board.name).catch(e=>toast(String(e.message||e),15000)); return; }
+    if ($("boardDriveFilter").value !== "all") return; // never persist a partial order
     // swap with the card under the pointer (if any)
     card.style.pointerEvents = 'none';
     const under = document.elementFromPoint(ev.clientX, ev.clientY);
@@ -526,6 +547,7 @@ async function persistBoard() {
 function renderBoard() {
   if (!boardData) return;
   $('boardTitle').textContent = boardData.displayName || boardData.name;
+  paintBoardLocation($('boardDriveBadge'), boardData);
   $('percentSel').value = String(boardData.sizePercent);
   // Rebuilding the DOM collapses the scroll area for a moment;
   // remember where the user was scrolled to and put it back, so

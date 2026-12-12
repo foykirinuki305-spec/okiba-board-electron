@@ -304,3 +304,11 @@ body {
 }
 
 .rescue-candidate {display:flex; flex-direction:column; gap:8px; padding:12px; border:1px solid #39435c; border-radius:12px;} .rescue-candidate button {align-self:flex-end;}
+
+.board-location-select, .board-drive-badge { flex-shrink: 0; }
+.board-location-select select { min-width: 5.2em; }
+.board-drive-badge { display: inline-flex; align-items: center; border: 1px solid var(--bar-border); border-radius: 999px; padding: 4px 9px; font-size: 12px; font-weight: 700; line-height: 1.25; white-space: nowrap; background: var(--accent-soft); }
+.board-drive-badge[data-drive="C"] { color: #d9f1ff; background: #214b69; border-color: #4c7999; }
+.board-drive-badge[data-drive="D"] { color: #def7e9; background: #22543e; border-color: #498465; }
+.board-card-sub .board-drive-badge { margin-right: 7px; vertical-align: middle; }
+@media(max-width: 740px) { #homeView .topbar { flex-wrap: wrap; } }

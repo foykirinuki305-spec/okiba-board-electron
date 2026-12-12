@@ -1,0 +1,14 @@
+name: board-drive-display
+on:
+  push:
+    branches: [feat/board-drive-badges]
+  workflow_dispatch:
+jobs:
+  test:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - run: node tests/board-drive-display.test.js
