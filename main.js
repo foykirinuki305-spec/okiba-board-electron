@@ -384,7 +384,7 @@ function registerIpc() {
   })};
   // Desktop drops go to a user-selected normal folder; no copies or icon placement.
   let folderReturnBusy=false,rescueRepairOwned=false;
-  const storageOptions={base:BASE,storageRoot:path.join(app.getPath('userData'),'storage-transfers'),stagingRootForSource:source=>{const parent=path.parse(source).root.toLowerCase()===path.parse(app.getPath('userData')).root.toLowerCase()?app.getPath('userData'):path.parse(source).root;externalBoards.validateDirectory(parent);const root=path.join(parent,parent===app.getPath('userData')?'storage-staging':'OkibaBoard_移動保護');fs.mkdirSync(root,{recursive:true});externalBoards.validateDirectory(root);return root;},onProgress:p=>{if(win&&!win.isDestroyed())win.webContents.send('status','素材を移動中です。'+(p.percent!=null?Math.round(p.percent)+'% ': '')+(p.phase||'')+' 元の場所と移動先は履歴に記録します。');}};
+  const storageOptions={base:BASE,storageRoot:path.join(app.getPath('userData'),'storage-transfers'),stagingRootForSource:source=>{const parent=path.parse(source).root.toLowerCase()===path.parse(app.getPath('userData')).root.toLowerCase()?app.getPath('userData'):path.parse(source).root;externalBoards.validateDirectory(parent);const root=path.join(parent,parent===app.getPath('userData')?'storage-staging':'OkibaBoard_移動保護');fs.mkdirSync(root,{recursive:true});externalBoards.validateDirectory(root);return root;},onProgress:p=>{if(publishBoardMoveProgress(p))return;if(win&&!win.isDestroyed())win.webContents.send('status','素材を移動中です。'+(p.percent!=null?Math.round(p.percent)+'% ': '')+(p.phase||'')+' 元の場所と移動先は履歴に記録します。');}};
   const storageService=require('./lib/storage-board-service').createStorageBoardService(storageOptions);
   const migrationService=require('./lib/board-migration-service').createBoardMigrationService({...storageOptions,storageRoot:path.join(app.getPath('userData'),'board-migrations')});
   let storageBlocked=true;
@@ -483,6 +483,41 @@ ${r.error||''}`).join('\n\n'):'D保管ボードの移動履歴はまだありま
     const choice=await dialog.showMessageBox(win,{type:'info',title:'移動の場所と状態',message:'素材の元の場所と移動先',detail,buttons:['閉じる','中断した移動を再確認'],defaultId:0,cancelId:0});
     if(choice.response===1){storageBlocked=true;storageReady=storageService.recover().then(async r=>{const m=r.ok?await migrationService.recover():r;storageBlocked=!r.ok||!m.ok;return !r.ok?r:m;});const r=await storageReady;await dialog.showMessageBox(win,{type:r.ok?'info':'warning',message:r.ok?'移動の確認が完了しました。':'確認が必要な移動が残っています。元の場所と移動先は変更せず保護しています。',buttons:['閉じる']});}return true;
   });
+  let activeBoardMoveProgress = null;
+  function publishBoardMoveProgress(event) {
+    if (!activeBoardMoveProgress) return false;
+    const s = activeBoardMoveProgress;
+    if (Number.isInteger(event.total) && event.total > 0 &&
+        (Number.isInteger(event.verified) || Number.isInteger(event.done))) s.total = event.total;
+    if (Number.isInteger(event.verified)) s.verified = Math.max(s.verified, event.verified);
+    if (Number.isInteger(event.done)) s.done = Math.max(s.done, event.done);
+    if (event.terminal || ["preparing","copy","verify","verified","staging","finalizing"].includes(event.phase)) {
+      s.phase = event.phase;
+    }
+    const stateKey = [s.phase,s.total,s.verified,s.done,event.error].join("|");
+    if (event.terminal || s.last !== stateKey) {
+      s.last = stateKey;
+      if (win && !win.isDestroyed()) win.webContents.send("board-move-progress", {
+        phase:s.phase,total:s.total,verified:s.verified,done:s.done,error:event.error || ""
+      });
+    }
+    return true;
+  }
+  async function withBoardMoveProgress(task) {
+    if (activeBoardMoveProgress) throw Error("別のボードを移動中です。完了後に試してください。");
+    activeBoardMoveProgress = {phase:"preparing",total:0,verified:0,done:0,last:null};
+    publishBoardMoveProgress({phase:"preparing"});
+    try {
+      await new Promise(resolve=>setImmediate(resolve));
+      const result = await task();
+      publishBoardMoveProgress({phase:"complete",terminal:true});
+      return result;
+    } catch (error) {
+      publishBoardMoveProgress({phase:"stopped",terminal:true,error:String(error.message || error)});
+      throw error;
+    } finally { activeBoardMoveProgress = null; }
+  }
+
   function boardMoveTitle(folder, fromFolder = "") {
     const drive = /^([A-Z]):[\\/]/i.exec(folder)?.[1].toUpperCase();
     if (drive === "D" && /^C:[\\/]/i.test(fromFolder)) return "Cの素材をDに移動しますか？";
@@ -503,6 +538,7 @@ ${r.error||''}`).join('\n\n'):'D保管ボードの移動履歴はまだありま
       buttons: ["キャンセル", "Dへ移動"], defaultId: 0, cancelId: 0
     });
     if (confirmation.response !== 1) return {cancelled:true};
+    return withBoardMoveProgress(async()=>{
     requireStorageIdle();
     const latest = externalBoards.resolve(BASE, sourceId);
     if (latest.folder !== source.folder || latest.name !== source.name || !linkedBoardCanAutoMoveToD(latest)) throw Error("元のボードが変わりました。確認し直してください。");
@@ -516,6 +552,7 @@ ${r.error||''}`).join('\n\n'):'D保管ボードの移動履歴はまだありま
     if (!result.ok) { storageBlocked = needsTransferReview(result); throw Error(result.error || "移動を停止しました。移動履歴を確認してください。"); }
     if (win && !win.isDestroyed()) win.webContents.send("fs-changed");
     return {ok:true,home:await boardsState()};
+    });
   }
   ipcMain.handle('migrate-board',async(_e,sourceId,existingOnly)=>{
     await storageReady;requireStorageIdle();
@@ -530,10 +567,12 @@ ${r.error||''}`).join('\n\n'):'D保管ボードの移動履歴はまだありま
     await migrationService.plan(sourceId,target.id);
     const confirmation=await dialog.showMessageBox(win,{type:'warning',message: boardMoveTitle(target.folder, source.external || autoD ? source.folder : ""),detail:'移動先：'+target.folder+'\n移動元：'+source.folder+'\n\n素材のファイル名は変わりません。\n元ボードは削除せず空になります。素材の保存パスが変わるため、AviUtlで編集中のプロジェクトは素材を見失う可能性があります。デスクトップの旧位置へは戻しません。',buttons:['中止','移行する'],defaultId:0,cancelId:0});
     if(confirmation.response!==1)return {cancelled:true};requireStorageIdle();
+    return withBoardMoveProgress(async()=>{
     const result=await migrationService.migrate(sourceId,target.id);if(!result.ok)storageBlocked=true;
     if(win&&!win.isDestroyed())win.webContents.send('fs-changed');
     if(!result.ok)throw Error(result.error||'移行を停止しました。元の場所と移行先は「移動の場所と状態」で確認してください。');
     return {ok:true,home:await boardsState()};
+    });
   });
   ipcMain.handle('create-storage-board',async(_e,name)=>{
     if(folderReturnBusy||(storageService.busy||migrationService.busy))throw Error('移動中です。完了まで待ってください。');

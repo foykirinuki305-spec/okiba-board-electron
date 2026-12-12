@@ -97,6 +97,12 @@
   </div>
   <div id="toast" class="toast" hidden></div>
 
-<script src="app.js"></script>
+  <aside id="boardMoveProgress" class="board-move-progress" aria-label="ボードの移動状況" hidden>
+    <strong id="boardMoveHeading" role="status"></strong>
+    <p id="boardMoveText"></p>
+    <progress id="boardMoveMeter" aria-label="現在の工程の進み具合"></progress>
+    <button id="boardMoveDismiss" class="pill" hidden>閉じる</button>
+  </aside>
+  <script src="app.js"></script>
 </body>
 </html>

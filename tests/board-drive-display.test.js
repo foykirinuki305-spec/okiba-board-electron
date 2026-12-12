@@ -37,7 +37,7 @@ class El{
 }
 const elements=new Map();
 const $=key=>{if(!elements.has(key))elements.set(key,new El());return elements.get(key);};
-const context=vm.createContext({$,boardGrid:$('boardGrid'),homeOrder:(xs)=>xs,homeData:{boards:fixtures,positions:{}},tileFor:()=>new El(),
+const context=vm.createContext({api:{},$,boardGrid:$('boardGrid'),homeOrder:(xs)=>xs,homeData:{boards:fixtures,positions:{}},tileFor:()=>new El(),
  document:{createElement:()=>new El(),createTextNode:text=>text}});
 assert.ok(src.includes('// board-drive-display')&&src.includes('function homeCardPointer'));
 vm.runInContext(src.slice(src.indexOf('// board-drive-display'),src.indexOf('function homeCardPointer')),context);

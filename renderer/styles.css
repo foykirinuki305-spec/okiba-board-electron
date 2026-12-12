@@ -312,3 +312,10 @@ body {
 .board-drive-badge[data-drive="D"] { color: #def7e9; background: #22543e; border-color: #498465; }
 .board-card-sub .board-drive-badge { margin-right: 7px; vertical-align: middle; }
 @media(max-width: 740px) { #homeView .topbar { flex-wrap: wrap; } }
+
+.board-move-progress { position: fixed; top: 70px; right: 18px; z-index: 75; width: min(400px, calc(100vw - 36px)); padding: 15px; box-sizing: border-box; background: #182537; color: #fff; border: 1px solid #778aa1; border-radius: 14px; box-shadow: 0 8px 24px #0007; }
+.board-move-progress[hidden] { display: none; }
+.board-move-progress strong { font-size: 17px; }
+.board-move-progress p { margin: 7px 0; line-height: 1.5; overflow-wrap: anywhere; }
+.board-move-progress progress { width: 100%; accent-color: #67d6a5; }
+.board-move-progress button:not([hidden]) { margin-top: 5px; }

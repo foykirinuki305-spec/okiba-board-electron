@@ -29,8 +29,8 @@ async function main(){
   },
   boardsState:async()=>({}),win:null
  };
- const c=vm.createContext(options);
- vm.runInContext(section('  function boardMoveTitle','  ipcMain.handle(\'migrate-board\''),c);
+ options.setImmediate=setImmediate; const c=vm.createContext(options);
+ vm.runInContext(section('  let activeBoardMoveProgress','  ipcMain.handle(\'migrate-board\''),c);
  const linked=c.moveLinkedBoardToNamedD;
  assert.ok((await linked('source-id',srcBoard)).cancelled);
  assert.equal(calls.length,2);

@@ -256,6 +256,31 @@ function paintBoardLocation(element, board) {
   element.title = location.kind === "stored" ? (board.folder || location.label) : location.label;
 }
 $("boardDriveFilter").addEventListener("change", () => { if (homeData) renderHome(); });
+function boardMoveProgressText(p) {
+  const total = Number.isInteger(p.total) && p.total > 0 ? p.total : 0;
+  const count = n => Number.isInteger(n) ? Math.max(0,Math.min(total,n)) : 0;
+  if (p.phase === "complete") return {title:"移動完了",text:total ? "全" + total + "件の移動が完了しました" : "素材と配置を移しました",finished:true};
+  if (p.phase === "stopped") return {title:"移動を完了できませんでした",text:p.error || "移動履歴でご確認ください",finished:true};
+  if (p.phase === "preparing" || !total) return {title:"移動の準備中",text:"素材と保存先を確認しています。アプリは閉じないでください。",finished:false};
+  if (p.phase === "staging" || p.phase === "finalizing" || count(p.verified) === total) {
+    return {title:"移動の仕上げ中",text:"移動完了 " + count(p.done) + " / " + total + "件",finished:false,total,value:count(p.done)};
+  }
+  return {title:"移動先へ転送・照合中",text:"転送・照合済み " + count(p.verified) + " / " + total + "件",finished:false,total,value:count(p.verified)};
+}
+api.onBoardMoveProgress?.((p)=>{
+  const ui = boardMoveProgressText(p);
+  $("boardMoveProgress").hidden = false;
+  $("boardMoveHeading").textContent = ui.title;
+  $("boardMoveText").textContent = ui.text;
+  const meter = $("boardMoveMeter");
+  meter.hidden = ui.finished;
+  if (ui.total) { meter.max = ui.total; meter.value = ui.value; }
+  else { meter.removeAttribute("value"); }
+  $("boardMoveDismiss").hidden = !ui.finished;
+  if (p.phase === "complete") $("boardMoveText").textContent += "。";
+});
+$("boardMoveDismiss").addEventListener("click",()=>{ $("boardMoveProgress").hidden = true; });
+
 function renderHome() {
   const filter = $("boardDriveFilter").value;
   const allBoards = homeOrder(homeData.boards, homeData.positions || {});
