@@ -471,7 +471,7 @@ ${r.error||''}`).join('\n\n'):'D保管ボードの移動履歴はまだありま
     if(selected.response===0)return {cancelled:true};requireStorageIdle();
     const target=candidates[selected.response-1];if(!target)throw Error('移行先が確認できません。');
     await migrationService.plan(sourceId,target.id);
-    const confirmation=await dialog.showMessageBox(win,{type:'warning',message:'素材と配置をこの別ボードへ移しますか？',detail:'元：'+source.folder+'\n先：'+target.folder+'\n\n元ボードは削除せず空になります。素材の保存パスが変わるため、AviUtlで編集中のプロジェクトは素材を見失う可能性があります。デスクトップの旧位置へは戻しません。',buttons:['中止','移行する'],defaultId:0,cancelId:0});
+    const confirmation=await dialog.showMessageBox(win,{type:'warning',message:'このフォルダーへ素材を移しますか？',detail:'移動先：'+target.folder+'\n移動元：'+source.folder+'\n\n素材のファイル名は変わりません。\n元ボードは削除せず空になります。素材の保存パスが変わるため、AviUtlで編集中のプロジェクトは素材を見失う可能性があります。デスクトップの旧位置へは戻しません。',buttons:['中止','移行する'],defaultId:0,cancelId:0});
     if(confirmation.response!==1)return {cancelled:true};requireStorageIdle();
     const result=await migrationService.migrate(sourceId,target.id);if(!result.ok)storageBlocked=true;
     if(win&&!win.isDestroyed())win.webContents.send('fs-changed');

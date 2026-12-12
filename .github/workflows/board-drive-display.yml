@@ -12,3 +12,4 @@ jobs:
         with:
           node-version: "20"
       - run: node tests/board-drive-display.test.js
+      - run: node tests/board-move-confirmation.test.js
